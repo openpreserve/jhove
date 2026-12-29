@@ -556,8 +556,10 @@ public class AiffModule
         if (!chunkh.readHeader(_dstream)) {
             return false;
         }
-        int chunkSize = (int) chunkh.getSize();
-        bytesRemaining -= chunkSize + 8;
+        long chunkSize = chunkh.getSize();
+        long paddedSize = chunkSize + (chunkSize & 1);
+        long chunkEnd = _nByte + paddedSize;
+        bytesRemaining -= Chunk.HEADER_LENGTH + paddedSize;
 
         String id = chunkh.getID();
         if ("FVER".equals(id)) {
@@ -642,18 +644,15 @@ public class AiffModule
         } else {
             info.setMessage(new InfoMessage(MessageConstants.AIFF_HUL_9, id, _nByte));
         }
-        if (chunk != null) {
-            if (!chunk.readChunk(info)) {
-                return false;
-            }
-        } else {
-            // Other chunk types are legal, just skip over them
-            skipBytes(_dstream, chunkSize, this);
+        if (chunk != null && !chunk.readChunk(info)) {
+            return false;
         }
-        if ((chunkSize & 1) != 0) {
-            // Must come out to an even byte boundary
-            skipBytes(_dstream, 1, this);
-            --bytesRemaining;
+        // Consume unread chunk data and any pad byte. skipBytes can stop
+        // when available() returns zero, so read once to distinguish EOF.
+        while (_nByte < chunkEnd) {
+            if (skipBytes(_dstream, chunkEnd - _nByte, this) == 0) {
+                readUnsignedByte(_dstream, this);
+            }
         }
         return true;
     }
